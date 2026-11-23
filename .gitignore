@@ -16,6 +16,8 @@ htmlcov/
 # Environment & secrets
 .env
 .env.*
+*.pem
+keys/
 
 # IDE / editor
 .idea/
