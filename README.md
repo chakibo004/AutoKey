@@ -31,15 +31,15 @@ pytest tests/ -v
 
 **Code:** `crypto/signatures.py`, `tests/test_signatures.py`, `scripts/generate_owner_keys.py`
 
-### Member 3 — AES-256-GCM encryption — **Pending**
+### Member 3 — AES-256-GCM encryption — **Done**
 
-- [ ] Generate AES session keys
-- [ ] AES-256-GCM encryption and decryption
-- [ ] Fresh random nonce per encryption
-- [ ] Authentication tag verification
-- [ ] Tests for modified ciphertext
+- [x] Generate AES session keys
+- [x] AES-256-GCM encryption and decryption
+- [x] Fresh random nonce per encryption
+- [x] Authentication tag verification
+- [x] Tests for modified ciphertext
 
-**Code:** `crypto/aes_gcm.py`, `tests/test_aes_gcm.py` (to be added)
+**Code:** `crypto/aes_gcm.py`, `tests/test_aes_gcm.py`
 
 ### Member 4 — RSA-OAEP key exchange — **Pending**
 
@@ -71,6 +71,10 @@ Commands are JSON objects with `vehicle_id`, `command`, `sequence_number`, and `
 
 Sign the **exact bytes** from `serialize_command(command)` with the owner **private** key (RSA-PSS + SHA-256); the vehicle verifies with the owner **public** key. Owner PEM demo: `python scripts/generate_owner_keys.py`. API in `crypto/signatures.py` (`sign_payload`, `verify_payload`, `sign_command`).
 
+## Member 3 — AES-256-GCM encryption
+
+Combine `payload` and `signature` with `pack_signed_command`, then encrypt the result under a random **AES-256** session key. The vehicle checks the GCM **tag** then decrypts, and raises `InvalidTag` if the ciphertext, tag, nonce, key or associated data was changed, then unpack_signed_command to get back `payload` and `signature`. API in `crypto/aes_gcm.py`.
+
 ---
 
 ## End-to-end integration (how everything connects)
@@ -93,13 +97,13 @@ Never commit private PEM files (see `.gitignore`).
 |------|-------|--------|--------|
 | 1 | Command | `sender/command.py` | `create_command` → `serialize_command` → `payload` bytes |
 | 2 | Sign | `crypto/signatures.py` | `sign_payload` / `sign_command` → `signature` bytes |
-| 3 | Pack | Member 3 (format TBD) | Inner plaintext = packed `payload` + `signature` |
+| 3 | Pack | `crypto/aes_gcm.py` | `pack_signed_command(payload, signature)` → inner plaintext |
 | 4 | Session key | `crypto/aes_gcm.py` | Generate random AES-256 session key (per command session) |
 | 5 | Encrypt body | `crypto/aes_gcm.py` | AES-256-GCM encrypt inner plaintext with **new nonce** → ciphertext + tag |
 | 6 | Wrap key | `crypto/key_exchange.py` | RSA-OAEP encrypt session key with **vehicle public** key |
 | 7 | Send | `sender/` + transport | Send wire message: wrapped session key + nonce + ciphertext + tag (+ metadata as agreed) |
 | 8 | Unwrap key | `crypto/key_exchange.py` | Vehicle RSA-OAEP decrypt → session key |
-| 9 | Decrypt | `crypto/aes_gcm.py` | GCM decrypt + verify tag → inner plaintext |
+| 9 | Decrypt | `crypto/aes_gcm.py` | GCM decrypt + verify tag → inner plaintext → `unpack_signed_command` |
 | 10 | Verify | `crypto/signatures.py` | `verify_payload(payload, signature, owner_public)` |
 | 11 | Replay | `security/replay_protection.py` | Validate `sequence_number` and `timestamp`; reject replays |
 | 12 | Execute | `receiver/` | If all OK, apply command (e.g. UNLOCK); update last-seen counter |
