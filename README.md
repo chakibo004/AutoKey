@@ -41,14 +41,14 @@ pytest tests/ -v
 
 **Code:** `crypto/aes_gcm.py`, `tests/test_aes_gcm.py`
 
-### Member 4 — RSA-OAEP key exchange — **Pending**
+### Member 4 — RSA-OAEP key exchange — **Done**
 
-- [ ] Generate vehicle RSA key pair
-- [ ] Encrypt AES session key with RSA-OAEP
-- [ ] Session key recovery on vehicle side
-- [ ] Tests for secure key exchange
+- [x] Generate vehicle RSA key pair (RSA-2048, e = 65537)
+- [x] Encrypt AES session key with RSA-OAEP (SHA-256, MGF1-SHA-256)
+- [x] Session key recovery on vehicle side
+- [x] Tests for secure key exchange
 
-**Code:** `crypto/key_exchange.py`, `tests/test_key_exchange.py` (to be added)
+**Code:** `crypto/key_exchange.py`, `tests/test_key_exchange.py` 
 
 ### Member 5 — Replay protection & vehicle response — **Pending**
 
@@ -74,6 +74,10 @@ Sign the **exact bytes** from `serialize_command(command)` with the owner **priv
 ## Member 3 — AES-256-GCM encryption
 
 Combine `payload` and `signature` with `pack_signed_command`, then encrypt the result under a random **AES-256** session key. The vehicle checks the GCM **tag** then decrypts, and raises `InvalidTag` if the ciphertext, tag, nonce, key or associated data was changed, then unpack_signed_command to get back `payload` and `signature`. API in `crypto/aes_gcm.py`.
+
+## Member 4 — RSA-OAEP key exchange
+
+Generate an independent **RSA-2048** key pair for the vehicle. Encrypt the AES-256 session key with the vehicle **public** key using RSA-OAEP (SHA-256 + MGF1-SHA-256); the vehicle recovers it with its **private** key. Failed key recovery raises `SessionKeyRecoveryError`. API in `crypto/key_exchange.py` (`generate_vehicle_keypair`, `encrypt_session_key`, `decrypt_session_key`).
 
 ---
 
