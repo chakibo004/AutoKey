@@ -186,12 +186,6 @@ run_demo.sh      Launches car, attacker and phone in three terminals
 
 Opens three terminals in order: **Car** (port 5000), **Attacker** (proxy on 6000 → car 5000), **Phone** (connects to the *attacker* on 6000). Send one honest UNLOCK from the phone so the attacker captures the packet, then drive the attack menu from the attacker terminal. Each attack is rejected by a different layer — and with the PKI on (default), the pairing substitution (5) is rejected during pairing itself. Start both `demo/Launch_Car.py --no-pki` and `demo/Launch_phone.py --no-pki` to replay the vulnerable baseline where those attacks succeed:
 
-| Attack | Attacker's power | The check that catches it |
-|--------|------------------|---------------------------|
-| 1 · Replay captured packet | eavesdropper, perfect copy | rolling sequence counter |
-| 2 · Flip one ciphertext bit | active on the wire | AES-GCM tag |
-| 3 · Forge with own key | own RSA key pair | owner signature verification |
-| 4 · Stolen owner key, expired command | the owner private key | 30-second timestamp window |
 | Attack | Attacker's power | Without PKI (`--no-pki`) | With certificates (default) |
 |--------|------------------|--------------------------|------------------------------|
 | 1 · Replay captured packet | eavesdropper, perfect copy | caught: sequence counter | caught: sequence counter |
