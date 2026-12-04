@@ -50,14 +50,15 @@ pytest tests/ -v
 
 **Code:** `crypto/key_exchange.py`, `tests/test_key_exchange.py` 
 
-### Member 5 — Replay protection & vehicle response — **Pending**
+### Member 5 — Replay protection & vehicle response — Done
+[x] Rolling sequence counter validation
+[x] Timestamp validation
+[x] Detect and reject replayed commands
+[x] Vehicle signed response
+[x] Encrypt response (same session key, new nonce)
+[x] Tests for invalid and replayed responses
+Code: security/replay_protection.py, receiver/response.py, tests/test_replay_protection.py, tests/test_response.py
 
-- [ ] Rolling sequence counter validation
-- [ ] Timestamp validation
-- [ ] Detect and reject replayed commands
-- [ ] Vehicle signed response
-- [ ] Encrypt response (same session key, new nonce)
-- [ ] Tests for invalid and replayed responses
 
 **Code:** `security/`, `receiver/`, related tests (to be added)
 
@@ -71,6 +72,10 @@ Commands are JSON objects with `vehicle_id`, `command`, `sequence_number`, and `
 
 Sign the **exact bytes** from `serialize_command(command)` with the owner **private** key (RSA-PSS + SHA-256); the vehicle verifies with the owner **public** key. Owner PEM demo: `python scripts/generate_owner_keys.py`. API in `crypto/signatures.py` (`sign_payload`, `verify_payload`, `sign_command`).
 
+Member 5 — Replay protection & vehicle response
+After the owner's signature is verified, the vehicle calls check_command(store, command) from security/replay_protection.py. A command is accepted only if its sequence_number is higher than the last accepted one for that vehicle_id and its timestamp is no more than 30 s old (5 s clock tolerance). The counter is updated with update_sequence_number only after the command is authenticated. The vehicle then builds a reply with create_response (it echoes the command's sequence_number), and protect_response signs it with the vehicle private key (sign_payload) and encrypts it with the same session key and a new nonce (encrypt_message, associated data "AUTOKEY-RESPONSE-v1"). The owner app uses open_response to decrypt, verify the vehicle signature and check the sequence_number.
+
+
 ## Member 3 — AES-256-GCM encryption
 
 Combine `payload` and `signature` with `pack_signed_command`, then encrypt the result under a random **AES-256** session key. The vehicle checks the GCM **tag** then decrypts, and raises `InvalidTag` if the ciphertext, tag, nonce, key or associated data was changed, then unpack_signed_command to get back `payload` and `signature`. API in `crypto/aes_gcm.py`.
@@ -78,6 +83,11 @@ Combine `payload` and `signature` with `pack_signed_command`, then encrypt the r
 ## Member 4 — RSA-OAEP key exchange
 
 Generate an independent **RSA-2048** key pair for the vehicle. Encrypt the AES-256 session key with the vehicle **public** key using RSA-OAEP (SHA-256 + MGF1-SHA-256); the vehicle recovers it with its **private** key. Failed key recovery raises `SessionKeyRecoveryError`. API in `crypto/key_exchange.py` (`generate_vehicle_keypair`, `encrypt_session_key`, `decrypt_session_key`).
+
+
+
+
+
 
 ---
 
