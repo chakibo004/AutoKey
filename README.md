@@ -79,9 +79,9 @@ Combine `payload` and `signature` with `pack_signed_command`, then encrypt the r
 
 Generate an independent **RSA-2048** key pair for the vehicle. Encrypt the AES-256 session key with the vehicle **public** key using RSA-OAEP (SHA-256 + MGF1-SHA-256); the vehicle recovers it with its **private** key. Failed key recovery raises `SessionKeyRecoveryError`. API in `crypto/key_exchange.py` (`generate_vehicle_keypair`, `encrypt_session_key`, `decrypt_session_key`).
 
-## Member 5 — Replay protection and vehicle response
+## Member 5 — Replay protection & vehicle response
 
-After the owner signature verifies, `accept_command` accepts the command only when `sequence_number` is higher than the last accepted value and the timestamp is at most 30 seconds old (5 seconds of future clock skew). `protect_response` signs the reply with the vehicle **private** key and encrypts it with the same AES session key and a new nonce; the phone checks it with `open_response` and the vehicle **public** key. API in `security/replay_protection.py` (`accept_command`) and `receiver/response.py` (`create_response`, `protect_response`, `open_response`).
+After the owner's signature is verified, the vehicle calls check_command(store, command) from security/replay_protection.py. A command is accepted only if its sequence_number is higher than the last accepted one for that vehicle_id and its timestamp is no more than 30 s old (5 s clock tolerance). The counter is updated with update_sequence_number only after the command is authenticated. The vehicle then builds a reply with create_response (it echoes the command's sequence_number), and protect_response signs it with the vehicle private key (sign_payload) and encrypts it with the same session key and a new nonce (encrypt_message, associated data "AUTOKEY-RESPONSE-v1"). The owner app uses open_response to decrypt, verify the vehicle signature and check the sequence_number.
 
 ---
 
