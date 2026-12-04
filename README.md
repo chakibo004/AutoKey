@@ -29,7 +29,7 @@ pytest tests/ -v
 - [x] Signature verification with owner public key
 - [x] Tests for invalid signatures and modified commands
 
-**Code:** `crypto/signatures.py`, `tests/test_signatures.py`, `scripts/generate_owner_keys.py`
+**Code:** `crypto/signatures.py`, `tests/test_signatures.py`
 
 ### Member 3 — AES-256-GCM encryption — **Done**
 
@@ -50,17 +50,16 @@ pytest tests/ -v
 
 **Code:** `crypto/key_exchange.py`, `tests/test_key_exchange.py` 
 
-### Member 5 — Replay protection & vehicle response — Done
-[x] Rolling sequence counter validation
-[x] Timestamp validation
-[x] Detect and reject replayed commands
-[x] Vehicle signed response
-[x] Encrypt response (same session key, new nonce)
-[x] Tests for invalid and replayed responses
-Code: security/replay_protection.py, receiver/response.py, tests/test_replay_protection.py, tests/test_response.py
+### Member 5 — Replay protection & vehicle response — **Done**
 
+- [x] Rolling sequence counter validation
+- [x] Timestamp validation
+- [x] Detect and reject replayed commands
+- [x] Vehicle signed response
+- [x] Encrypt response (same session key, new nonce)
+- [x] Tests for invalid and replayed responses
 
-**Code:** `security/`, `receiver/`, related tests (to be added)
+**Code:** `security/replay_protection.py`, `receiver/response.py`, `tests/test_replay_protection.py`, `tests/test_response.py`
 
 ---
 
@@ -70,11 +69,7 @@ Commands are JSON objects with `vehicle_id`, `command`, `sequence_number`, and `
 
 ## Member 2 — Owner RSA signatures
 
-Sign the **exact bytes** from `serialize_command(command)` with the owner **private** key (RSA-PSS + SHA-256); the vehicle verifies with the owner **public** key. Owner PEM demo: `python scripts/generate_owner_keys.py`. API in `crypto/signatures.py` (`sign_payload`, `verify_payload`, `sign_command`).
-
-Member 5 — Replay protection & vehicle response
-After the owner's signature is verified, the vehicle calls check_command(store, command) from security/replay_protection.py. A command is accepted only if its sequence_number is higher than the last accepted one for that vehicle_id and its timestamp is no more than 30 s old (5 s clock tolerance). The counter is updated with update_sequence_number only after the command is authenticated. The vehicle then builds a reply with create_response (it echoes the command's sequence_number), and protect_response signs it with the vehicle private key (sign_payload) and encrypts it with the same session key and a new nonce (encrypt_message, associated data "AUTOKEY-RESPONSE-v1"). The owner app uses open_response to decrypt, verify the vehicle signature and check the sequence_number.
-
+Sign the **exact bytes** from `serialize_command(command)` with the owner **private** key (RSA-PSS + SHA-256); the vehicle verifies with the owner **public** key. Keys are provisioned by `demo/Launch_phone.py` on first run. API in `crypto/signatures.py` (`sign_payload`, `verify_payload`, `sign_command`).
 
 ## Member 3 — AES-256-GCM encryption
 
@@ -84,26 +79,29 @@ Combine `payload` and `signature` with `pack_signed_command`, then encrypt the r
 
 Generate an independent **RSA-2048** key pair for the vehicle. Encrypt the AES-256 session key with the vehicle **public** key using RSA-OAEP (SHA-256 + MGF1-SHA-256); the vehicle recovers it with its **private** key. Failed key recovery raises `SessionKeyRecoveryError`. API in `crypto/key_exchange.py` (`generate_vehicle_keypair`, `encrypt_session_key`, `decrypt_session_key`).
 
+## Member 5 — Replay protection & vehicle response
 
-
-
-
+After the owner's signature is verified, the vehicle calls check_command(store, command) from security/replay_protection.py. A command is accepted only if its sequence_number is higher than the last accepted one for that vehicle_id and its timestamp is no more than 30 s old (5 s clock tolerance). The counter is updated with update_sequence_number only after the command is authenticated. The vehicle then builds a reply with create_response (it echoes the command's sequence_number), and protect_response signs it with the vehicle private key (sign_payload) and encrypts it with the same session key and a new nonce (encrypt_message, associated data "AUTOKEY-RESPONSE-v1"). The owner app uses open_response to decrypt, verify the vehicle signature and check the sequence_number.
 
 ---
 
 ## End-to-end integration (how everything connects)
 
-When Members 3–5 are done, the full **owner app → vehicle → owner app** flow should look like this. Transport (TCP/HTTP, etc.) is a team choice, we can adapt that later when we finish everything; crypto order is fixed.
+The full **owner app → vehicle → owner app** flow is below. Transport (TCP/HTTP, etc.) is a team choice; the crypto order is fixed.
 
 ### Keys at pairing
 
-| Location | Material |
-|----------|----------|
-| Owner phone / `sender/` | Owner **private** RSA (`owner_private.pem`) |
-| Vehicle / `receiver/` | Owner **public** RSA, vehicle **private** RSA (for responses & OAEP) |
-| Owner phone | Vehicle **public** RSA (to wrap session key with OAEP) |
+Each side generates its **own** key pair directly on its own machine — each launcher self-provisions on first run; private keys never travel. With the PKI enabled (default), each key travels inside a **certificate** signed by the manufacturer CA ("AutoKey Root CA"), and the receiver verifies the CA signature, the subject identity, and the validity window **before pinning anything**:
 
-Never commit private PEM files (see `.gitignore`).
+| Machine | Command | What happens on first run | Loads at start | Sends at pairing |
+|---------|---------|---------------------------|----------------|-------------------|
+| Manufacturer | `python demo/generate_ca.py` | CA root: registry, vehicle identity, account credential | — | (issues vehicle cert at provisioning; signs owner CSRs) |
+| Phone | `python demo/Launch_phone.py` | Generates the owner device pair; CSR signed by account key | `keys/owner/owner_private.pem` + `owner_cert.pem` (plus `account_private.pem` from the manufacturer) | owner certificate → to the car |
+| Car | `python demo/Launch_Car.py` | Loads the manufacturer-issued vehicle key + certificate | `keys/vehicle/vehicle_private.pem` + `vehicle_cert.pem` | vehicle certificate → to the phone |
+
+The `keys/` folder is organized one subfolder per party: `keys/ca/` (root certificate, signing key, `registry.json`), `keys/owner/` (owner device keys, `account_private.pem` account credential), `keys/vehicle/` (manufacturer-issued vehicle key + certificate).
+
+`keys/ca/registry.json` binds each VIN to an account and records `account_public_key` (PEM) plus `vehicle_key_fingerprint` (SHA-256 of the vehicle public key). The vehicle certificate is issued by the CA root at provisioning time, not on first car boot. Owner devices still send a CSR, but the CA also requires a detached signature from `account_private.pem` over the CSR bytes — claiming `account-5102` without that key is refused. Vehicle re-enrollment with a different key is refused via key continuity. During pairing the two **certificates** are exchanged over the connection; `PAIRING_REJECTED` closes the connection when verification fails. `--no-pki` restores the vulnerable baseline (bare public keys, trust-on-first-use). Never commit private PEM files (see `.gitignore`).
 
 ### Command path (phone → vehicle)
 
@@ -128,64 +126,107 @@ Reject at any failure step (do not execute).
 
 | Step | Layer | Module | Action |
 |------|-------|--------|--------|
-| 1 | Build status | `receiver/response.py` | Status including echoed **sequence_number** |
-| 2 | Sign | `crypto/signatures.py` (vehicle key) | Sign response bytes with **vehicle private** key (team API TBD) |
-| 3 | Encrypt | `crypto/aes_gcm.py` | Encrypt signed response with **same session key**, **new nonce** |
-| 4 | Send | `receiver/` + transport | Reply on same channel |
-| 5 | Decrypt & verify | Owner app | GCM decrypt → verify vehicle signature → update UI / state |
+| 1 | Build status | `receiver/response.py` | `create_response`, including the echoed **sequence_number** |
+| 2 | Sign and encrypt | `receiver/response.py` | `protect_response`: sign with the **vehicle private** key, encrypt with the **same session key** and a **new nonce** |
+| 3 | Send | `receiver/` + transport | Reply on the same channel |
+| 4 | Decrypt and verify | Owner app | `open_response` with the vehicle **public** key |
 
-### Wire message (conceptual)
+### Wire message (actual format, in `demo/helper/demo_protocol.py`)
 
-Exact JSON/binary layout is for Members 3–4 to define; logically the **outbound command** must carry at least:
+One JSON object per TCP line. Binary fields are base64. A fresh connection starts with the **pairing exchange** — two `PAIRING` messages carrying each side's public key — and then every command packet carries exactly four fields:
 
-- Encrypted session key (RSA-OAEP to vehicle)
-- GCM nonce, ciphertext, authentication tag
-- (Optional) `vehicle_id` or routing fields in the clear
+```json
+{
+  "encrypted_session_key": "<base64, 256 bytes, RSA-OAEP to the vehicle>",
+  "nonce": "<base64, 12 bytes, AES-GCM>",
+  "ciphertext": "<base64, packed payload + owner signature>",
+  "tag": "<base64, 16 bytes, AES-GCM>"
+}
+```
 
-The **decrypted inner plaintext** must always yield `payload` + `signature` for Member 2 verify on the command path.
+The decrypted inner plaintext is `4-byte length || payload || signature`, split by `unpack_signed_command` for Member 2 verify on the command path. The vehicle's reply is the same line format with `nonce`, `ciphertext`, `tag` of the encrypted response plus plain status fields (`accepted`, `command`, `sequence`, `reason`).
 
-### Repository map (target layout)
+### Repository map
 
 ```text
-sender/          Owner app: command build (+ later send)
-receiver/        Vehicle: receive, execute, respond
+demo/
+  Launch_Car.py        Vehicle process: TCP server, decrypt, verify, replay check, reply
+  Launch_phone.py      Owner process: TCP client, sign, encrypt, wrap, send
+  Attacker_Proxy.py    Man-in-the-middle: captures traffic and launches the attacks
+  generate_ca.py       CA root: registry + vehicle identity + account credential
+  helper/
+    demo_protocol.py   Wire format (base64 JSON line) + vehicle crypto pipeline + RESOLUTION panel
+    demo_view.py       Box drawing for the terminal panels
+    pki.py             Toy CA: key continuity, account-signed owner CSRs, certificate verification
+sender/          Owner app: command build (Member 1)
+receiver/        Vehicle: response build/open (Member 5)
 crypto/
   hashing.py     Member 1
-  signatures.py  Member 2 (owner sign/verify; vehicle sign for responses)
+  signatures.py  Member 2 (owner sign/verify)
   aes_gcm.py     Member 3
   key_exchange.py Member 4
-security/        Member 5 replay + policy
-tests/           One test file per module + integration test when ready
+security/        Member 5 replay protection
+tests/           One test file per module + integration tests in test_key_exchange.py
+demo/            Launchers (car, phone, attacker), CA provisioning, helpers, wire format
+run_demo.sh      Launches car, attacker and phone in three terminals
 ```
 
 ### Integration & demo
 
-- **Unit tests:** each member’s `tests/test_*.py` (run with `pytest tests/ -v`).
-- **Full pipeline:** add a team-owned `main.py` or integration test that chains sender → crypto → receiver in-process first, then over the network if required for the demo.
-- **Order to merge:** `main` ← M1 → M2 → M3 + M4 (tight coupling) → M5 → integration.
+- **Unit tests:** each member's `tests/test_*.py` (run with `pytest tests/ -q`; 72 tests).
+- **Integration tests:** `tests/test_key_exchange.py` chains the full command path in-process (`test_full_command_path`), proves the wire packet exposes no secrets, and rejects forged signatures even after successful key recovery.
+- **Live pipeline:** the `demo/` launchers chain sender → crypto → receiver over real TCP between two processes — that is the running integration layer; there is intentionally no `main.py`.
+- **Merged:** all five member branches are merged to `main` (M1 → M2 → M3 → M4 → M5).
+
+## Demonstration
+
+```bash
+./run_demo.sh
+```
+
+Opens three terminals in order: **Car** (port 5000), **Attacker** (proxy on 6000 → car 5000), **Phone** (connects to the *attacker* on 6000). Send one honest UNLOCK from the phone so the attacker captures the packet, then drive the attack menu from the attacker terminal. Each attack is rejected by a different layer — and with the PKI on (default), the pairing substitution (5) is rejected during pairing itself. Start both `demo/Launch_Car.py --no-pki` and `demo/Launch_phone.py --no-pki` to replay the vulnerable baseline where those attacks succeed:
+
+| Attack | Attacker's power | Without PKI (`--no-pki`) | With certificates (default) |
+|--------|------------------|--------------------------|------------------------------|
+| 1 · Replay captured packet | eavesdropper, perfect copy | caught: sequence counter | caught: sequence counter |
+| 2 · Flip one ciphertext bit | active on the wire | caught: AES-GCM tag | caught: AES-GCM tag |
+| 3 · Forge with own key | own RSA key pair | caught: owner signature | caught: owner signature |
+| 4 · Stolen owner key, expired | the owner private key | caught: timestamp window | caught: timestamp window |
+| 5 · Impostor certificate in transit | swaps the vehicle credentials at pairing | **succeeds**: invisible MITM | **blocked**: phone rejects the self-signed certificate |
+| 7 · Claim account-5102 for an owner cert | valid owner CSR, correct account string, no account signature | — | **blocked**: request is not signed by the account owner |
+| 8 · Impersonate the car (re-issuance) | valid vehicle CSR with the attacker's key | — | **blocked**: key does not match the manufacturer's record for this VIN |
+
+With the PKI on, the pairing substitution (5) is rejected during pairing itself, and the two CA-refusal attacks (7, 8) never produce a certificate at all. Because the public keys travel over the connection, the substitution in 5 happens purely on the wire — no file is ever touched.
+
+The single-process fallback (`demo.py`) was removed; the three-terminal demo is the reference demonstration.
 
 ### Flow diagram
 
 ```mermaid
 sequenceDiagram
-    participant Owner as OwnerApp_sender
-    participant Crypto as crypto_layers
-    participant Net as Network
+    participant Mfr as CA_root_manufacturer
+    participant Own as OwnerApp_sender
     participant Veh as Vehicle_receiver
-    participant Sec as security
 
-    Owner->>Owner: create_command serialize_command
-    Owner->>Crypto: sign payload
-    Crypto->>Crypto: AES-GCM encrypt inner plaintext
-    Crypto->>Crypto: RSA-OAEP wrap session key
-    Owner->>Net: send wire message
-    Net->>Veh: deliver
-    Veh->>Crypto: OAEP unwrap session key
-    Veh->>Crypto: GCM decrypt
-    Veh->>Crypto: verify_payload owner public
-    Veh->>Sec: replay timestamp checks
-    Sec->>Veh: accept or reject
-    Veh->>Crypto: sign response encrypt new nonce
-    Veh->>Net: reply
-    Net->>Owner: deliver decrypt verify
+    Mfr->>Mfr: generate root CA + registry (account, account_public_key, vehicle_key_fingerprint)
+    Mfr->>Mfr: issue vehicle certificate (CN=AutoKey Vehicle CAR_001) at provisioning
+    Own->>Own: generate owner device key pair
+    Own->>Mfr: CSR signed by device key + detached account signature
+    Mfr->>Mfr: verify CSR signature + account signature against registry
+    Mfr->>Own: issue owner certificate (CN=AutoKey Owner CAR_001)
+    Own->>Veh: PAIRING: owner public key + certificate
+    Veh->>Veh: verify certificate vs AutoKey Root CA (signature, window, CN)
+    Veh->>Own: PAIRING: vehicle public key + manufacturer certificate
+    Own->>Own: verify certificate vs AutoKey Root CA (signature, window, CN)
+    Own->>Own: create_command serialize_command
+    Own->>Own: sign_payload owner private (RSA-PSS)
+    Own->>Own: pack_signed_command AES-256-GCM encrypt (fresh session key + nonce)
+    Own->>Veh: wire message: OAEP-wrapped session key + nonce + ciphertext + tag
+    Veh->>Veh: decrypt_session_key (RSA-OAEP vehicle private)
+    Veh->>Veh: decrypt_message verify GCM tag
+    Veh->>Veh: unpack_signed_command verify_payload owner public
+    Veh->>Veh: check_command sequence counter + 30 s timestamp window
+    Veh->>Veh: accept or reject (counter updated only after acceptance)
+    Veh->>Own: response: sign vehicle private + AES-GCM same key new nonce
+    Own->>Own: open_response decrypt verify vehicle signature check sequence
 ```
