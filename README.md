@@ -213,8 +213,6 @@ sequenceDiagram
     participant Mfr as CA_root_manufacturer
     participant Own as OwnerApp_sender
     participant Veh as Vehicle_receiver
-    participant Net as Network
-    participant Sec as security
 
     Mfr->>Mfr: generate root CA + registry (account, account_public_key, vehicle_key_fingerprint)
     Mfr->>Mfr: issue vehicle certificate (CN=AutoKey Vehicle CAR_001) at provisioning
@@ -233,8 +231,8 @@ sequenceDiagram
     Veh->>Veh: decrypt_session_key (RSA-OAEP vehicle private)
     Veh->>Veh: decrypt_message verify GCM tag
     Veh->>Veh: unpack_signed_command verify_payload owner public
-    Veh->>Sec: check_command sequence counter + 30 s timestamp window
-    Sec->>Veh: accept or reject (counter updated only after acceptance)
+    Veh->>Veh: check_command sequence counter + 30 s timestamp window
+    Veh->>Veh: accept or reject (counter updated only after acceptance)
     Veh->>Own: response: sign vehicle private + AES-GCM same key new nonce
     Own->>Own: open_response decrypt verify vehicle signature check sequence
 ```
