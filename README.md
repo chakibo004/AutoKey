@@ -193,10 +193,10 @@ Opens three terminals in order: **Car** (port 5000), **Attacker** (proxy on 6000
 | 3 · Forge with own key | own RSA key pair | caught: owner signature | caught: owner signature |
 | 4 · Stolen owner key, expired | the owner private key | caught: timestamp window | caught: timestamp window |
 | 5 · Impostor certificate in transit | swaps the vehicle credentials at pairing | **succeeds**: invisible MITM | **blocked**: phone rejects the self-signed certificate |
-| 7 · Claim account-5102 for an owner cert | valid owner CSR, correct account string, no account signature | — | **blocked**: request is not signed by the account owner |
-| 8 · Impersonate the car (re-issuance) | valid vehicle CSR with the attacker's key | — | **blocked**: key does not match the manufacturer's record for this VIN |
+| 6 · Claim account-5102 for an owner cert | valid owner CSR, correct account string, no account signature | — | **blocked**: request is not signed by the account owner |
+| 7 · Impersonate the car (re-issuance) | valid vehicle CSR with the attacker's key | — | **blocked**: key does not match the manufacturer's record for this VIN |
 
-With the PKI on, the pairing substitution (5) is rejected during pairing itself, and the two CA-refusal attacks (7, 8) never produce a certificate at all. Because the public keys travel over the connection, the substitution in 5 happens purely on the wire — no file is ever touched.
+With the PKI on, the pairing substitution (5) is rejected during pairing itself, and the two CA-refusal attacks (6, 7) never produce a certificate at all. Because the public keys travel over the connection, the substitution in 5 happens purely on the wire — no file is ever touched.
 
 The single-process fallback (`demo.py`) was removed; the three-terminal demo is the reference demonstration.
 

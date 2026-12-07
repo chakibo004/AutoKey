@@ -182,7 +182,7 @@ class Attacker:
             return
         csr = make_csr(self.attacker_private, f"AutoKey Owner {VEHICLE_ID}")
         panel(
-            "ATTACK 7  ·  CLAIM account-5102 FOR AN OWNER CERTIFICATE",
+            "ATTACK 6  ·  CLAIM account-5102 FOR AN OWNER CERTIFICATE",
             [
                 ("text", "The attacker builds a valid owner CSR with their own device key"),
                 ("text", "and claims account-5102. Proof-of-possession passes."),
@@ -200,12 +200,12 @@ class Attacker:
                 KEYS / "ca" / "registry.json",
             )
             panel(
-                "ATTACK 7  ·  UNEXPECTED",
+                "ATTACK 6  ·  UNEXPECTED",
                 [("text", f"The CA issued it ({common_name(cert)}) -- the issuance policy is broken.")],
             )
         except PolicyError as reason:
             panel(
-                "ATTACK 7  ·  REFUSED BY THE CA",
+                "ATTACK 6  ·  REFUSED BY THE CA",
                 [
                     ("text", "The CA will not believe the account string alone:"),
                     ("text", str(reason)),
@@ -222,7 +222,7 @@ class Attacker:
             return
         csr = make_csr(self.attacker_private, f"AutoKey Vehicle {VEHICLE_ID}")
         panel(
-            "ATTACK 8  ·  IMPERSONATE THE CAR (RE-ISSUANCE)",
+            "ATTACK 7  ·  IMPERSONATE THE CAR (RE-ISSUANCE)",
             [
                 ("text", "The attacker asks the CA to certify their key as the vehicle."),
                 ("text", "They use the correct account string and a valid vehicle CSR."),
@@ -240,12 +240,12 @@ class Attacker:
                 KEYS / "ca" / "registry.json",
             )
             panel(
-                "ATTACK 8  ·  UNEXPECTED",
+                "ATTACK 7  ·  UNEXPECTED",
                 [("text", f"The CA re-issued the vehicle ({common_name(cert)}) -- key continuity is broken.")],
             )
         except PolicyError as reason:
             panel(
-                "ATTACK 8  ·  REFUSED BY THE CA",
+                "ATTACK 7  ·  REFUSED BY THE CA",
                 [
                     ("text", "Vehicle identity was bound by the manufacturer; a different key is rejected:"),
                     ("text", str(reason)),
@@ -609,8 +609,8 @@ def _menu(attacker: Attacker) -> None:
             "",
             "[1] Replay captured packet        [2] Flip one bit in it",
             "[3] Forge with own key            [4] Forge with STOLEN owner key",
-            "[5] Arm impostor-cert swap (MITM) [6] Disarm swaps",
-            "[7] Claim account-5102 (owner)    [8] Impersonate the car (re-issuance)",
+            "[5] Arm impostor-cert swap (MITM) [d] Disarm certificate swap",
+            "[6] Claim account-5102 (owner)    [7] Impersonate the car (re-issuance)",
             "[q] Quit",
         ]
     )
@@ -636,9 +636,9 @@ def main() -> None:
         "3": attacker.attack_forge_own_key,
         "4": attacker.attack_forge_stolen,
         "5": attacker.attack_arm_vehicle_swap,
-        "6": attacker.attack_disarm,
-        "7": attacker.attack_demand_cert,
-        "8": attacker.attack_impersonate_vehicle,
+        "6": attacker.attack_demand_cert,
+        "7": attacker.attack_impersonate_vehicle,
+        "d": attacker.attack_disarm,
     }
     try:
         while True:
@@ -649,7 +649,7 @@ def main() -> None:
             elif choice in {"q", "quit", "exit"}:
                 break
             else:
-                print("Choose 1-8, or q.")
+                print("Choose 1-7, d to disarm, or q.")
     except (EOFError, KeyboardInterrupt):
         print()
     finally:
