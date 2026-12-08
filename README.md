@@ -22,14 +22,17 @@ pytest tests/ -v
 
 **Code:** `sender/command.py`, `crypto/hashing.py`, `tests/test_command.py`, `tests/test_hashing.py`
 
-### Member 2 — RSA digital signatures — **Done**
+### Member 2 — RSA-PSS signatures and certificates — **Done**
 
 - [x] Generate owner RSA key pair
 - [x] Command signing (RSA-PSS + SHA-256)
 - [x] Signature verification with owner public key
 - [x] Tests for invalid signatures and modified commands
+- [x] Manufacturer root CA, registry, and vehicle certificate at provisioning
+- [x] Owner CSR plus a detached account signature (RSA-PSS)
+- [x] Certificate check: CA signature, validity window, exact common name
 
-**Code:** `crypto/signatures.py`, `tests/test_signatures.py`
+**Code:** `crypto/signatures.py`, `demo/helper/pki.py`, `demo/generate_ca.py`, `tests/test_signatures.py`
 
 ### Member 3 — AES-256-GCM encryption — **Done**
 
@@ -67,9 +70,11 @@ pytest tests/ -v
 
 Commands are JSON objects with `vehicle_id`, `command`, `sequence_number`, and `timestamp`. Use `create_command` and `serialize_command` in `sender/command.py` for a canonical byte representation.
 
-## Member 2 — Owner RSA signatures
+## Member 2 — RSA-PSS signatures and certificates
 
-Sign the **exact bytes** from `serialize_command(command)` with the owner **private** key (RSA-PSS + SHA-256); the vehicle verifies with the owner **public** key. Keys are provisioned by `demo/Launch_phone.py` on first run. API in `crypto/signatures.py` (`sign_payload`, `verify_payload`, `sign_command`).
+Commands and responses are signed with RSA-PSS and SHA-256. `sign_payload`, `verify_payload`, and `sign_command` live in `crypto/signatures.py`. The owner private key signs the exact bytes from `serialize_command`. The vehicle checks that signature with the owner public key.
+
+Certificates are in `demo/helper/pki.py`, and `demo/generate_ca.py` provisions them. The manufacturer root signs leaf certificates with PKCS#1 v1.5 and SHA-256. The root certificate is valid for 3650 days. Each leaf is valid for 365 days. The vehicle certificate (`CN=AutoKey Vehicle CAR_001`) is issued at provisioning, and the SHA-256 fingerprint of that public key is stored in `keys/ca/registry.json`. The phone generates its own device key, builds a CSR with `make_csr` (signed by the device key), and attaches a detached RSA-PSS signature from `account_private.pem` with `make_account_request`. `request_certificate` issues `CN=AutoKey Owner CAR_001` when the CSR signature is valid, the VIN is registered to that account, and the account signature matches the registry. A vehicle key that does not match the stored fingerprint is refused. `verify_certificate` accepts a certificate when the root signature is valid, the date is inside the validity window, and the common name is exact. The phone expects `AutoKey Vehicle CAR_001`. The car expects `AutoKey Owner CAR_001`. Both sides load `keys/ca/ca_cert.pem`. The exchange itself is under **Keys at pairing**.
 
 ## Member 3 — AES-256-GCM encryption
 
@@ -157,12 +162,12 @@ demo/
   helper/
     demo_protocol.py   Wire format (base64 JSON line) + vehicle crypto pipeline + RESOLUTION panel
     demo_view.py       Box drawing for the terminal panels
-    pki.py             Toy CA: key continuity, account-signed owner CSRs, certificate verification
+    pki.py             Member 2: CA root, registry, CSR, certificate verification
 sender/          Owner app: command build (Member 1)
 receiver/        Vehicle: response build/open (Member 5)
 crypto/
   hashing.py     Member 1
-  signatures.py  Member 2 (owner sign/verify)
+  signatures.py  Member 2 (RSA-PSS sign/verify)
   aes_gcm.py     Member 3
   key_exchange.py Member 4
 security/        Member 5 replay protection
