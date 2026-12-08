@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steal This Car</title>
+<link rel="stylesheet" href="/static/style.css?v=demo2">
+</head>
+<body>
+<canvas id="sky"></canvas>
+
+<!-- Everything is laid out on a fixed 1920x1080 stage that is scaled to the window. -->
+<div id="stage">
+
+  <header id="topbar">
+    <div class="brand"><span class="logo">⬢</span> AUTOKEY <span class="dim">· INSE 6110 · GroupEncrypted</span></div>
+    <div class="title">STEAL THIS CAR</div>
+    <button id="pki" class="pki on" title="P">
+      <span class="pki-label">CERTIFICATES</span>
+      <span class="pki-knob"><span class="pki-state">ON</span></span>
+    </button>
+  </header>
+
+  <!-- The manufacturer CA (attacks 7 and 8 end here) -->
+  <section id="ca" class="actor">
+    <svg viewBox="0 0 64 64" class="ca-icon"><path d="M32 4 L56 13 V31 C56 46 45 56 32 60 C19 56 8 46 8 31 V13 Z" /><path class="tick" d="M21 32 L29 40 L44 24" /></svg>
+    <div>
+      <div class="ca-name">AutoKey Root CA</div>
+      <div class="ca-sub" id="ca-status">Issues vehicle + owner certificates</div>
+    </div>
+    <div class="stamp" id="ca-stamp">REFUSED</div>
+  </section>
+
+  <!-- The "internet": every packet travels along this lane -->
+  <div id="lane"><span>untrusted network — the attacker can read, modify, inject, delay and replay</span></div>
+
+  <!-- LEFT: the owner's phone -->
+  <section id="phone" class="actor">
+    <div class="device">
+      <div class="notch"></div>
+      <div class="app">
+        <div class="app-head"><span>AutoKey</span><span class="dot" id="phone-link"></span></div>
+        <div class="vehicle-card">
+          <div class="vc-name">CAR_001</div>
+          <div class="vc-state" id="phone-car-state">Locked · engine off</div>
+          <div class="vc-seq">next sequence <b id="phone-seq">#1</b></div>
+        </div>
+        <div class="pairing" id="phone-pairing">Pairing…</div>
+        <div class="buttons">
+          <button data-cmd="UNLOCK" title="U"><span class="ico">🔓</span>Unlock</button>
+          <button data-cmd="LOCK" title="L"><span class="ico">🔒</span>Lock</button>
+          <button data-cmd="START" title="S"><span class="ico">⏻</span>Start</button>
+        </div>
+        <div class="reply" id="phone-reply">No command sent yet.</div>
+      </div>
+    </div>
+    <div class="actor-name">OWNER'S PHONE</div>
+  </section>
+
+  <!-- CENTER: the car and its five gates -->
+  <section id="car-zone">
+    <svg id="car" viewBox="0 0 500 260">
+      <defs>
+        <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#1b2b4a"/><stop offset="0.5" stop-color="#0d1730"/><stop offset="1" stop-color="#1b2b4a"/>
+        </linearGradient>
+        <radialGradient id="engine"><stop offset="0" stop-color="#ffb347" stop-opacity="1"/><stop offset="1" stop-color="#ff5e00" stop-opacity="0"/></radialGradient>
+        <linearGradient id="beam" x1="1" y1="0" x2="0" y2="0">
+          <stop offset="0" stop-color="#eaf6ff" stop-opacity="0.9"/><stop offset="1" stop-color="#eaf6ff" stop-opacity="0"/>
+        </linearGradient>
+        <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      </defs>
+      <ellipse cx="260" cy="135" rx="230" ry="118" class="underglow"/>
+      <g id="beams" opacity="0">
+        <polygon points="62,78 -60,30 -60,130" fill="url(#beam)"/>
+        <polygon points="62,182 -60,130 -60,230" fill="url(#beam)"/>
+      </g>
+      <rect x="85" y="22" width="70" height="26" rx="8" class="wheel"/><rect x="345" y="22" width="70" height="26" rx="8" class="wheel"/>
+      <rect x="85" y="212" width="70" height="26" rx="8" class="wheel"/><rect x="345" y="212" width="70" height="26" rx="8" class="wheel"/>
+      <path class="carbody" d="M50,130 C50,66 80,42 140,38 L390,38 C445,38 466,76 468,130 C466,184 445,222 390,222 L140,222 C80,218 50,194 50,130 Z"/>
+      <circle id="engine-glow" cx="115" cy="130" r="62" fill="url(#engine)" opacity="0"/>
+      <path class="glass" d="M170,62 L215,56 L215,204 L170,198 C160,170 160,90 170,62 Z"/>
+      <rect class="glass roof" x="222" y="58" width="128" height="144" rx="14"/>
+      <path class="glass" d="M357,60 L392,70 C402,100 402,160 392,190 L357,200 Z"/>
+      <ellipse id="hl1" cx="60" cy="80" rx="9" ry="20" class="headlight"/>
+      <ellipse id="hl2" cx="60" cy="180" rx="9" ry="20" class="headlight"/>
+      <rect x="458" y="62" width="8" height="34" rx="3" class="taillight"/><rect x="458" y="164" width="8" height="34" rx="3" class="taillight"/>
+      <g id="lock" transform="translate(286,130)">
+        <path id="shackle" d="M-14,-6 V-18 C-14,-34 14,-34 14,-18 V-6" class="shackle"/>
+        <rect x="-22" y="-6" width="44" height="34" rx="6" class="lockbody"/>
+        <circle cx="0" cy="9" r="5" class="keyhole"/>
+      </g>
+    </svg>
+    <div id="car-caption">last accepted <b id="car-seq">#0</b> · <span id="car-state">Locked</span></div>
+
+    <div id="gates"></div>
+    <div class="actor-name car-name">THE CAR</div>
+  </section>
+
+  <!-- RIGHT: the attacker -->
+  <section id="attacker" class="actor">
+    <svg viewBox="0 0 220 120" class="hood">
+      <path d="M30,120 C34,92 60,80 80,76 C78,40 92,8 110,4 C128,8 142,40 140,76 C160,80 186,92 190,120 Z" class="cloak"/>
+      <path d="M94,64 C94,40 101,26 110,26 C119,26 126,40 126,64 C120,72 100,72 94,64 Z" class="face"/>
+      <rect x="66" y="98" width="88" height="20" rx="3" class="laptop"/>
+    </svg>
+    <div class="terminal">
+      <div class="term-head"><span></span><span></span><span></span> mitm@proxy:6000 → car:5000</div>
+      <div class="term-body" id="term"></div>
+      <div class="menu" id="attack-menu"></div>
+    </div>
+    <div class="actor-name">THE ATTACKER</div>
+    <div id="takeover"><div class="tk-title">ACCESS GRANTED</div><pre id="tk-body"></pre></div>
+  </section>
+
+  <!-- Chapter 2 walkthrough: the real packet's values, one step per key press -->
+  <section id="armor"><div class="armor-head">THE ARMOR · one real command</div><div id="armor-steps"></div></section>
+
+  <div id="caption"><span id="caption-text">Waiting for the real car, attacker and phone to start…</span></div>
+  <div id="toast"></div>
+  <div id="glitch"></div>
+
+  <!-- Title / chapter cards (chapters.js) -->
+  <div id="card"><div id="card-body"></div></div>
+  <div id="progress"></div>
+  <div id="replay-badge">REPLAY · recorded run</div>
+</div>
+
+<script src="/static/scene.js?v=demo2"></script>
+<script src="/static/chapters.js?v=demo2"></script>
+<script src="/static/app.js?v=demo2"></script>
+</body>
+</html>

@@ -41,6 +41,7 @@ from helper.demo_protocol import (
     public_key_from_pem_text,
 )
 from helper.demo_view import banner, menu, panel, status
+from helper.events import emit
 from helper.pki import (
     CA_CN,
     CertificateError,
@@ -171,6 +172,10 @@ def _print_result(result: dict, session_key: bytes | None) -> None:
         session_key,
         expected_sequence_number=result["sequence"],
     )
+    emit("phone_reply_opened", status=opened["status"], command=opened["command"],
+         sequence=opened["sequence_number"], details=opened["details"],
+         reply_nonce=reply["nonce"],
+         signer_fingerprint=_fingerprint(_print_result.vehicle_public))
     panel(
         f"STEPS  ·  DECRYPT THE REPLY  ·  {opened['status']}",
         [
@@ -206,11 +211,20 @@ class Phone:
     ) -> None:
         wire = dumps_line(encode_packet(packet))
         self.connection.sendall(wire)
+        emit("packet_sent", note=note, packet=encode_packet(packet),
+             plaintext=plaintext.decode() if plaintext else None,
+             signature_bytes=len(signature) if signature else None,
+             signature=signature.hex() if signature else None,
+             session_key=session_key.hex() if session_key else None)
         banner("PHONE", note)
         _print_request(packet, session_key, plaintext, signature)
         result = _read_result(self.connection)
         _print_result(result, session_key)
         print_resolution(packet, result, plaintext, signature)
+        emit("phone_result", accepted=result.get("accepted"),
+             step_failed=result.get("step_failed"), reason=result.get("reason"),
+             sequence=result.get("sequence"), next_sequence=self.next_sequence,
+             reply=result.get("reply"))
 
     def send_action(self, action: str, when=None) -> None:
         command = create_command(VEHICLE_ID, action, self.next_sequence, _stamp(when))
@@ -343,6 +357,7 @@ def main() -> None:
     greeting = _read_result(connection)
     if greeting.get("type") == "PAIRING_REJECTED":
         print(f"Pairing rejected by the car: {greeting.get('reason')}")
+        emit("phone_pairing_failed", reason=f"Pairing rejected by the car: {greeting.get('reason')}")
         connection.close()
         sys.exit(1)
     if not is_pairing_message(greeting):
@@ -363,6 +378,8 @@ def main() -> None:
             )
         except CertificateError as reason:
             print(f"VEHICLE CERTIFICATE REJECTED: {reason}")
+            emit("phone_pairing_failed", reason=f"VEHICLE CERTIFICATE REJECTED: {reason}",
+                 presented_cn=common_name(vehicle_cert))
             print("The pairing stops here. This is the attack the CA root prevents.")
             connection.close()
             sys.exit(1)
@@ -384,6 +401,8 @@ def main() -> None:
     connection.sendall(dumps_line(answer))
     banner("PHONE", "Connected and paired. Choose an action.")
     phone = Phone(connection, owner_private, vehicle_public)
+    emit("phone_paired", pki=pki, origin=origin, next_sequence=phone.next_sequence,
+         vehicle_fingerprint=_fingerprint(vehicle_public))
     actions = {"1": "UNLOCK", "2": "LOCK", "3": "START"}
     try:
         while True:

@@ -43,6 +43,7 @@ from helper.demo_protocol import (
     public_key_pem_text,
 )
 from helper.demo_view import banner, menu, panel
+from helper.events import emit
 from helper.pki import (
     PolicyError,
     cert_pem_text,
@@ -115,6 +116,7 @@ class Attacker:
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             server.bind(("0.0.0.0", self.listen_port))
             server.listen()
+            emit("proxy_listening", port=self.listen_port)
             banner(
                 "ATTACKER",
                 f"Proxy listening on 0.0.0.0:{self.listen_port}. Waiting for the phone.",
@@ -161,6 +163,7 @@ class Attacker:
             message = self.car_greeting
             note = "Pairing forwarded unchanged: the phone received the car's real credentials."
         phone.sendall(dumps_line(message))
+        emit("attacker_greeted_phone", swapped=bool(self.swap_vehicle and self.attacker_private))
         banner("ATTACKER", note)
         return True
 
@@ -179,8 +182,10 @@ class Attacker:
             ca_key = load_private_key_pem(KEYS / "ca" / "ca_private.pem")
         except FileNotFoundError:
             print("No manufacturer CA on this machine (keys/ca/ca_private.pem missing).")
+            emit("attack_unavailable", reason="No manufacturer CA (keys/ca/ca_private.pem missing).")
             return
         csr = make_csr(self.attacker_private, f"AutoKey Owner {VEHICLE_ID}")
+        emit("attack_started", attack=6, title="Claim account-5102 for an owner certificate")
         panel(
             "ATTACK 6  ·  CLAIM account-5102 FOR AN OWNER CERTIFICATE",
             [
@@ -199,11 +204,13 @@ class Attacker:
                 "owner",
                 KEYS / "ca" / "registry.json",
             )
+            emit("ca_issued", attack=6, cn=common_name(cert))
             panel(
                 "ATTACK 6  ·  UNEXPECTED",
                 [("text", f"The CA issued it ({common_name(cert)}) -- the issuance policy is broken.")],
             )
         except PolicyError as reason:
+            emit("ca_refused", attack=6, reason=str(reason))
             panel(
                 "ATTACK 6  ·  REFUSED BY THE CA",
                 [
@@ -219,8 +226,10 @@ class Attacker:
             ca_key = load_private_key_pem(KEYS / "ca" / "ca_private.pem")
         except FileNotFoundError:
             print("No manufacturer CA on this machine (keys/ca/ca_private.pem missing).")
+            emit("attack_unavailable", reason="No manufacturer CA (keys/ca/ca_private.pem missing).")
             return
         csr = make_csr(self.attacker_private, f"AutoKey Vehicle {VEHICLE_ID}")
+        emit("attack_started", attack=7, title="Impersonate the car (re-issuance)")
         panel(
             "ATTACK 7  ·  IMPERSONATE THE CAR (RE-ISSUANCE)",
             [
@@ -239,11 +248,13 @@ class Attacker:
                 "vehicle",
                 KEYS / "ca" / "registry.json",
             )
+            emit("ca_issued", attack=7, cn=common_name(cert))
             panel(
                 "ATTACK 7  ·  UNEXPECTED",
                 [("text", f"The CA re-issued the vehicle ({common_name(cert)}) -- key continuity is broken.")],
             )
         except PolicyError as reason:
+            emit("ca_refused", attack=7, reason=str(reason))
             panel(
                 "ATTACK 7  ·  REFUSED BY THE CA",
                 [
@@ -270,6 +281,8 @@ class Attacker:
                     incoming = None
                 if isinstance(incoming, dict) and is_pairing_message(incoming):
                     owner_key = public_key_from_pem_text(incoming["public_key_pem"])
+                    emit("attacker_saw_owner_key", fingerprint=_fingerprint(owner_key),
+                         has_certificate="certificate_pem" in incoming)
                     banner(
                         "ATTACKER",
                         "Captured the phone's owner credentials. Fingerprint "
@@ -309,6 +322,8 @@ class Attacker:
                         )
                         self.car_greeting = incoming
                         self.vehicle_key_event.set()
+                        emit("attacker_saw_car_key", fingerprint=_fingerprint(self.vehicle_public),
+                             has_certificate="certificate_pem" in incoming)
                         banner(
                             "ATTACKER",
                             "Captured the car's credentials from pairing. Fingerprint "
@@ -317,6 +332,7 @@ class Attacker:
                         )
                         continue
                     if isinstance(incoming, dict) and incoming.get("type") == "PAIRING_REJECTED":
+                        emit("attacker_saw_pairing_rejected", reason=incoming.get("reason", ""))
                         banner(
                             "ATTACKER",
                             "THE CAR REJECTED THE PAIRING: "
@@ -358,6 +374,7 @@ class Attacker:
     def _capture(self, line: bytes, address) -> None:
         self.captured = line
         packet = decode_packet(json.loads(line.decode("utf-8")))
+        emit("packet_captured", packet=encode_packet(packet))
         car = self.car.getpeername()
         panel(
             "ATTACKER  ·  PACKET CAPTURED",
@@ -387,6 +404,8 @@ class Attacker:
     def _show_reply(self, line: bytes) -> None:
         self.last_result = json.loads(line.decode("utf-8"))
         result = self.last_result
+        emit("attack_result", **{key: result.get(key) for key in (
+            "accepted", "step_failed", "reason", "command", "sequence", "last_sequence")})
         packet, plaintext, signature = self.pending
         shown = {key: result[key] for key in result if key != "reply"}
         if "reply" in result:
@@ -409,6 +428,7 @@ class Attacker:
         """Arm the in-transit swap of the credentials the PHONE receives."""
         self._attacker_keypair()
         self.swap_vehicle = True
+        emit("swap_armed", attacker_fingerprint=_fingerprint(self.attacker_private.public_key()))
         panel(
             "ATTACK 5  ·  ARMED: IMPOSTOR CERTIFICATE IN TRANSIT",
             [
@@ -428,6 +448,7 @@ class Attacker:
     def attack_disarm(self) -> None:
         """Disarm the in-transit substitution; the next pairing is honest."""
         self.swap_vehicle = False
+        emit("swap_disarmed")
         panel(
             "DISARMED",
             [
@@ -442,6 +463,7 @@ class Attacker:
         try:
             session = decrypt_session_key(packet["encrypted_session_key"], self.attacker_private)
         except Exception:
+            emit("mitm_unwrap_failed")
             print("Unwrap failed: this phone holds the real key (it paired before the swap).")
             print("Forwarding unchanged. Restart the phone to pair through the swap.")
             return line
@@ -451,6 +473,8 @@ class Attacker:
         command = json.loads(payload.decode("utf-8"))
         packet["encrypted_session_key"] = encrypt_session_key(session, self.vehicle_public)
         self.sub_relaying = True
+        emit("takeover", command=command, session_key=session.hex(),
+             rewrapped=encode_packet(packet))
         panel(
             "ATTACK 5  ·  THE ATTACKER READS THE COMMAND",
             [
@@ -494,6 +518,8 @@ class Attacker:
             "ciphertext": b64_encode(ciphertext),
             "tag": b64_encode(tag),
         }
+        emit("takeover_reply", response=json.loads(payload.decode("utf-8")),
+             attacker_fingerprint=_fingerprint(self.attacker_private.public_key()))
         panel(
             "ATTACK 5  ·  REPLY RE-SIGNED",
             [
@@ -510,8 +536,10 @@ class Attacker:
     def attack_replay(self) -> None:
         if self.captured is None:
             print("Nothing captured yet. Run the phone through the proxy first.")
+            emit("attack_unavailable", reason="Nothing captured yet: send one command from the phone first.")
             return
         packet = decode_packet(json.loads(self.captured.decode("utf-8")))
+        emit("attack_started", attack=1, title="Replay captured packet", packet=encode_packet(packet))
         panel(
             "ATTACK 1  ·  REPLAY",
             [
@@ -526,11 +554,13 @@ class Attacker:
     def attack_tamper(self) -> None:
         if self.captured is None:
             print("Nothing captured yet. Run the phone through the proxy first.")
+            emit("attack_unavailable", reason="Nothing captured yet: send one command from the phone first.")
             return
         packet = decode_packet(json.loads(self.captured.decode("utf-8")))
         flipped = bytearray(packet["ciphertext"])
         flipped[0] ^= 0x01
         packet["ciphertext"] = bytes(flipped)
+        emit("attack_started", attack=2, title="Flip one ciphertext bit", packet=encode_packet(packet))
         panel(
             "ATTACK 2  ·  MODIFY ONE BIT",
             [
@@ -559,6 +589,8 @@ class Attacker:
         attacker_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         signature = sign_payload(payload, attacker_key)
         packet = self._forged_packet(payload, signature)
+        emit("attack_started", attack=3, title="Forge with own key", packet=encode_packet(packet),
+             plaintext=payload.decode())
         panel(
             "ATTACK 3  ·  FORGERY WITH THE ATTACKER'S OWN KEY",
             [
@@ -576,6 +608,7 @@ class Attacker:
         key_path = KEYS / "owner" / "owner_private.pem"
         if not key_path.exists():
             print("No owner_private.pem on this machine. That file would be the loot.")
+            emit("attack_unavailable", reason="keys/owner/owner_private.pem is missing: start the phone once to create it.")
             return
         owner_private = load_private_key_pem(key_path)
         old = datetime.now(timezone.utc) - timedelta(minutes=2)
@@ -583,6 +616,8 @@ class Attacker:
         payload = serialize_command(command)
         signature = sign_payload(payload, owner_private)
         packet = self._forged_packet(payload, signature)
+        emit("attack_started", attack=4, title="Stolen owner key, expired time",
+             packet=encode_packet(packet), plaintext=payload.decode())
         panel(
             "ATTACK 4  ·  STOLEN OWNER KEY, EXPIRED COMMAND",
             [

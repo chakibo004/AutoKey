@@ -28,3 +28,5 @@ keys/
 # OS
 .DS_Store
 Thumbs.db
+demo/web/logs/
+demo/web/recording.json

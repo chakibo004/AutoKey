@@ -34,6 +34,7 @@ from helper.demo_protocol import (
     public_key_from_pem_text,
 )
 from helper.demo_view import banner, panel, status
+from helper.events import emit
 from helper.pki import (
     CA_CN,
     CertificateError,
@@ -231,6 +232,7 @@ def serve(host: str, port: int, pki: bool = True) -> None:
         server.listen()
         mode = "PKI: certificates verified at pairing" if pki else "NO PKI: bare-key pairing (TOFU)"
         banner(f"CAR  {VEHICLE_ID}", f"Listening on {host}:{port}. {mode}.")
+        emit("car_listening", pki=pki, port=port, fingerprint=_fingerprint(vehicle_public))
         while True:
             connection, address = server.accept()
             with connection:
@@ -265,6 +267,7 @@ def serve(host: str, port: int, pki: bool = True) -> None:
                             }
                             _print_result(address, result)
                             print_resolution(None, result)
+                            _emit_result(result)
                             connection.sendall(dumps_line(result))
                             continue
                         if is_pairing_message(incoming):
@@ -282,9 +285,13 @@ def serve(host: str, port: int, pki: bool = True) -> None:
                                     _reject_pairing(connection, str(reason))
                                     break
                                 _show_paired_owner(owner_public, common_name(cert))
+                                emit("car_paired", verified_cn=common_name(cert),
+                                     fingerprint=_fingerprint(owner_public))
                             else:
                                 owner_public = public_key_from_pem_text(incoming["public_key_pem"])
                                 _show_paired_owner(owner_public, None)
+                                emit("car_paired", verified_cn=None,
+                                     fingerprint=_fingerprint(owner_public))
                             continue
                         if owner_public is None:
                             result = {
@@ -312,12 +319,24 @@ def serve(host: str, port: int, pki: bool = True) -> None:
                             }
                         _print_result(address, result)
                         print_resolution(packet, result)
+                        _emit_result(result)
                         for extra in ("plaintext", "signature", "session_key"):
                             result.pop(extra, None)
                         connection.sendall(dumps_line(result))
 
 
+def _emit_result(result: dict) -> None:
+    emit(
+        "car_result",
+        **{key: result.get(key) for key in (
+            "accepted", "step_failed", "reason", "command", "sequence", "timestamp",
+            "previous_sequence", "last_sequence", "plaintext",
+        )},
+    )
+
+
 def _reject_pairing(connection, reason: str) -> None:
+    emit("car_pairing_rejected", reason=reason)
     panel("PAIRING  ·  REJECTED", [("text", reason), ("text", "Connection closed.")])
     connection.sendall(dumps_line({"type": "PAIRING_REJECTED", "reason": reason}))
 

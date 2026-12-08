@@ -189,7 +189,27 @@ run_demo.sh      Launches car, attacker and phone in three terminals
 ./run_demo.sh
 ```
 
-Opens three terminals in order: **Car** (port 5000), **Attacker** (proxy on 6000 → car 5000), **Phone** (connects to the *attacker* on 6000). Send one honest UNLOCK from the phone so the attacker captures the packet, then drive the attack menu from the attacker terminal. Each attack is rejected by a different layer — and with the PKI on (default), the pairing substitution (5) is rejected during pairing itself. Start both `demo/Launch_Car.py --no-pki` and `demo/Launch_phone.py --no-pki` to replay the vulnerable baseline where those attacks succeed:
+This opens three terminals in order: **Car** (port 5000), **Attacker** (proxy on 6000 → car 5000), **Phone** (connects to the *attacker* on 6000). Send one honest UNLOCK from the phone so the attacker captures the packet, then drive the attack menu from the attacker terminal. Each attack is rejected by a different layer — and with the PKI on (default), the pairing substitution (5) is rejected during pairing itself.
+
+If GNOME Terminal fails to open the windows, start the three programs yourself from the `AutoKey` directory, in this order:
+
+```bash
+python demo/Launch_Car.py
+python demo/Attacker_Proxy.py
+python demo/Launch_phone.py --port 6000
+```
+
+Wait until the car is listening, then start the attacker, then the phone.
+
+The same three programs can be driven from the browser:
+
+```bash
+python demo/web/server.py
+```
+
+Then open `http://localhost:8765`. The page starts the car, the attacker, and the phone, and types their menus.
+
+Start both `demo/Launch_Car.py --no-pki` and `demo/Launch_phone.py --no-pki` to replay the vulnerable baseline where those attacks succeed:
 
 | Attack | Attacker's power | Without PKI (`--no-pki`) | With certificates (default) |
 |--------|------------------|--------------------------|------------------------------|
